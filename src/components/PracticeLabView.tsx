@@ -18,12 +18,13 @@ import PythonPlayground from './PythonPlayground';
 import PythonCodeBlock from './PythonCodeBlock';
 import { readStorage, writeStorage } from '../utils/storage';
 
-const STORAGE_LAB_CODES_KEY = 'codeprep_python_lab_codes_v1';
 const STORAGE_CUSTOM_BRIEF_KEY = 'codeprep_python_custom_brief_v1';
 
 interface PracticeLabViewProps {
   exercises: LabExercise[];
   completedLabIds: string[];
+  savedCodes: Record<string, string>;
+  onCodeChange: (labId: string, nextCode: string) => void;
   onToggleLabComplete: (labId: string) => void;
   initialModuleFilter?: number | 'all';
 }
@@ -31,6 +32,8 @@ interface PracticeLabViewProps {
 export default function PracticeLabView({
   exercises,
   completedLabIds,
+  savedCodes,
+  onCodeChange,
   onToggleLabComplete,
   initialModuleFilter = 'all',
 }: PracticeLabViewProps) {
@@ -41,9 +44,6 @@ export default function PracticeLabView({
     setModuleFilter(initialModuleFilter);
   }, [initialModuleFilter]);
 
-  const [savedCodes, setSavedCodes] = useState<Record<string, string>>(() =>
-    readStorage<Record<string, string>>(STORAGE_LAB_CODES_KEY, {})
-  );
   const [revealedHints, setRevealedHints] = useState<Record<string, number>>({});
   const [visibleSolutions, setVisibleSolutions] = useState<Record<string, boolean>>({});
 
@@ -54,10 +54,6 @@ export default function PracticeLabView({
       'Tempelkan spesifikasi Final Project tambahan di sini (misal aturan kelas tambahan, format output khusus, atau rubrik penilaian dosen).'
     )
   );
-
-  useEffect(() => {
-    writeStorage(STORAGE_LAB_CODES_KEY, savedCodes);
-  }, [savedCodes]);
 
   useEffect(() => {
     writeStorage(STORAGE_CUSTOM_BRIEF_KEY, customBrief);
@@ -71,7 +67,7 @@ export default function PracticeLabView({
   });
 
   const handleCodeChange = (labId: string, code: string) => {
-    setSavedCodes((prev) => ({ ...prev, [labId]: code }));
+    onCodeChange(labId, code);
   };
 
   const handleRevealNextHint = (labId: string, maxHints: number) => {
@@ -86,7 +82,7 @@ export default function PracticeLabView({
   };
 
   const handleLoadSolutionIntoPlayground = (ex: LabExercise) => {
-    setSavedCodes((prev) => ({ ...prev, [ex.id]: ex.solutionCode }));
+    onCodeChange(ex.id, ex.solutionCode);
   };
 
   const completedCount = completedLabIds.length;

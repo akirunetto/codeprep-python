@@ -11,6 +11,8 @@ import {
   Sparkles,
   Eye,
   EyeOff,
+  CornerDownLeft,
+  X,
 } from 'lucide-react';
 import {
   runPythonCode,
@@ -20,7 +22,6 @@ import {
   type RunPythonResult,
 } from '../utils/pyodideRunner';
 import { tokenizePythonLine, TOKEN_COLOR_CLASS } from '../utils/pythonHighlight';
-import InputPromptModal from './InputPromptModal';
 
 interface PythonPlaygroundProps {
   title?: string;
@@ -41,7 +42,7 @@ export default function PythonPlayground({
   sampleInputs,
   code: controlledCode,
   onCodeChange,
-  minHeightClass = 'min-h-[220px]',
+  minHeightClass = 'min-h-[200px]',
 }: PythonPlaygroundProps) {
   const [internalCode, setInternalCode] = useState(initialCode);
   const activeCode = controlledCode !== undefined ? controlledCode : internalCode;
@@ -67,40 +68,62 @@ export default function PythonPlayground({
   const [showExpectedFallback, setShowExpectedFallback] = useState(false);
 
   const [pendingInput, setPendingInput] = useState<InputRequest | null>(null);
+  const [inlineInputValue, setInlineInputValue] = useState('');
   const inputResolverRef = useRef<((val: string | null) => void) | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const preRef = useRef<HTMLPreElement>(null);
+  const inlineInputRef = useRef<HTMLInputElement>(null);
+  const consoleSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     return subscribePyodideStatus(setPyStatus);
   }, []);
 
-  const requestInputFromModal = (req: InputRequest): Promise<string | null> => {
+  // Focus inline input right inside this playground without jumping the viewport away
+  useEffect(() => {
+    if (pendingInput) {
+      setInlineInputValue('');
+      const timer = window.setTimeout(() => {
+        consoleSectionRef.current?.scrollIntoView({
+          block: 'nearest',
+          behavior: 'smooth',
+        });
+        inlineInputRef.current?.focus({ preventScroll: true });
+      }, 20);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [pendingInput]);
+
+  const requestInputFromInline = (req: InputRequest): Promise<string | null> => {
     return new Promise((resolve) => {
       inputResolverRef.current = resolve;
       setPendingInput(req);
     });
   };
 
-  const handleModalSubmit = (val: string) => {
+  const handleInlineSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
     const resolver = inputResolverRef.current;
     inputResolverRef.current = null;
+    const submitted = inlineInputValue;
     setPendingInput(null);
-    resolver?.(val);
+    setInlineInputValue('');
+    resolver?.(submitted);
   };
 
-  const handleModalCancel = () => {
+  const handleInlineCancel = () => {
     const resolver = inputResolverRef.current;
     inputResolverRef.current = null;
     setPendingInput(null);
+    setInlineInputValue('');
     resolver?.(null);
   };
 
   const executeCode = async (preloaded: string[] = []) => {
     if (isRunning) return;
     setIsRunning(true);
+    setRunResult(null);
     try {
-      const result = await runPythonCode(activeCode, requestInputFromModal, preloaded);
+      const result = await runPythonCode(activeCode, requestInputFromInline, preloaded);
       setRunResult(result);
     } catch (err) {
       setRunResult({
@@ -128,6 +151,9 @@ export default function PythonPlayground({
   };
 
   const handleReset = () => {
+    if (pendingInput) {
+      handleInlineCancel();
+    }
     setActiveCode(initialCode);
     setRunResult(null);
   };
@@ -147,13 +173,6 @@ export default function PythonPlayground({
     } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
       void executeCode();
-    }
-  };
-
-  const syncScroll = () => {
-    if (textareaRef.current && preRef.current) {
-      preRef.current.scrollTop = textareaRef.current.scrollTop;
-      preRef.current.scrollLeft = textareaRef.current.scrollLeft;
     }
   };
 
@@ -235,7 +254,7 @@ export default function PythonPlayground({
           <button
             type="button"
             onClick={handleReset}
-            disabled={!isModified && !runResult}
+            disabled={!isModified && !runResult && !pendingInput}
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -251,7 +270,7 @@ export default function PythonPlayground({
             {isRunning ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                <span>Menjalankan...</span>
+                <span>{pendingInput ? 'Menunggu Input...' : 'Menjalankan...'}</span>
               </>
             ) : (
               <>
@@ -263,63 +282,75 @@ export default function PythonPlayground({
         </div>
       </div>
 
-      {/* Interactive Syntax-Highlighted Editor */}
-      <div className={`relative flex bg-zinc-950 font-mono text-[13px] leading-relaxed ${minHeightClass}`}>
-        {/* Line numbers gutter */}
-        <div
-          aria-hidden="true"
-          className="w-10 shrink-0 select-none border-r border-zinc-800/80 bg-zinc-950 py-3.5 pr-2.5 text-right text-xs leading-relaxed text-zinc-600"
-        >
-          {lines.map((_, idx) => (
-            <div key={idx}>{idx + 1}</div>
-          ))}
-        </div>
-
-        {/* Highlighted layer + editable textarea */}
-        <div className="relative min-w-0 flex-1">
-          <pre
-            ref={preRef}
+      {/* Unified-Scroll Interactive Syntax-Highlighted Editor */}
+      <div
+        className={`max-h-[480px] overflow-y-auto bg-zinc-950 font-mono text-[13px] leading-6 ${minHeightClass}`}
+      >
+        <div className="flex min-h-full">
+          {/* Line numbers gutter (scrolls naturally with code) */}
+          <div
             aria-hidden="true"
-            className="pointer-events-none m-0 overflow-hidden whitespace-pre p-3.5 font-mono text-[13px] leading-relaxed"
+            className="w-11 shrink-0 select-none border-r border-zinc-800/80 bg-zinc-950 py-3.5 pr-2.5 text-right text-xs leading-6 text-zinc-600"
           >
-            {lines.map((line, lineIdx) => (
-              <div key={lineIdx} className="min-h-[1.625em]">
-                {line.length === 0 ? (
-                  ' '
-                ) : (
-                  tokenizePythonLine(line).map((tok, tokIdx) => (
-                    <span key={tokIdx} className={TOKEN_COLOR_CLASS[tok.type]}>
-                      {tok.value}
-                    </span>
-                  ))
-                )}
-              </div>
+            {lines.map((_, idx) => (
+              <div key={idx}>{idx + 1}</div>
             ))}
-          </pre>
+          </div>
 
-          <textarea
-            ref={textareaRef}
-            value={activeCode}
-            onChange={(e) => setActiveCode(e.target.value)}
-            onKeyDown={handleKeyDown}
-            onScroll={syncScroll}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            aria-label={title ? `Editor kode Python: ${title}` : 'Editor kode Python'}
-            className="absolute inset-0 h-full w-full resize-none overflow-auto bg-transparent p-3.5 font-mono text-[13px] leading-relaxed whitespace-pre text-transparent caret-emerald-400 selection:bg-emerald-500/25 focus:outline-none"
-          />
+          {/* Horizontal scroll container with 1-to-1 overlay */}
+          <div className="min-w-0 flex-1 overflow-x-auto">
+            <div className="relative min-h-full w-max min-w-full">
+              <pre
+                aria-hidden="true"
+                className="pointer-events-none m-0 min-h-full p-3.5 font-mono text-[13px] leading-6 whitespace-pre"
+              >
+                {lines.map((line, lineIdx) => (
+                  <div key={lineIdx} className="min-h-6">
+                    {line.length === 0 ? (
+                      ' '
+                    ) : (
+                      tokenizePythonLine(line).map((tok, tokIdx) => (
+                        <span key={tokIdx} className={TOKEN_COLOR_CLASS[tok.type]}>
+                          {tok.value}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                ))}
+              </pre>
+
+              <textarea
+                value={activeCode}
+                onChange={(e) => setActiveCode(e.target.value)}
+                onKeyDown={handleKeyDown}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoComplete="off"
+                autoCorrect="off"
+                aria-label={title ? `Editor kode Python: ${title}` : 'Editor kode Python'}
+                className="absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent p-3.5 font-mono text-[13px] leading-6 whitespace-pre text-transparent caret-emerald-400 selection:bg-emerald-500/25 focus:outline-none"
+              />
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Console Output & Verified Fallback */}
-      <div className="border-t border-zinc-200 bg-zinc-50/80 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950/70">
+      {/* Console Output & Inline Terminal Input Prompt */}
+      <div
+        ref={consoleSectionRef}
+        className="border-t border-zinc-200 bg-zinc-50/80 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950/70"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-bold text-zinc-700 dark:text-zinc-300">
             <Terminal className="h-3.5 w-3.5 text-zinc-500" aria-hidden="true" />
             <span>Console Output</span>
-            {runResult && (
+            {pendingInput && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900 ring-1 ring-amber-300 dark:bg-amber-950 dark:text-amber-300 dark:ring-amber-800">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" />
+                Menunggu input() #{pendingInput.stepNumber}
+              </span>
+            )}
+            {!pendingInput && runResult && (
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
                   runResult.success
@@ -368,7 +399,62 @@ export default function PythonPlayground({
           </div>
         </div>
 
-        {runResult ? (
+        {/* Inline Interactive input() Prompt directly inside this playground's console */}
+        {pendingInput ? (
+          <div className="mt-2.5 overflow-hidden rounded-xl border-2 border-emerald-500/70 bg-zinc-950 shadow-sm">
+            {pendingInput.partialOutput && (
+              <pre className="max-h-48 overflow-y-auto border-b border-zinc-800 p-3 font-mono text-xs leading-relaxed text-emerald-300">
+                {pendingInput.partialOutput}
+              </pre>
+            )}
+            <form
+              onSubmit={handleInlineSubmit}
+              className="space-y-2.5 bg-zinc-900/90 p-3.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor={`inline-input-${title || 'playground'}`}
+                  className="font-mono text-xs font-semibold text-amber-300 sm:text-[13px]"
+                >
+                  &gt; {pendingInput.prompt}
+                </label>
+                <button
+                  type="button"
+                  onClick={handleInlineCancel}
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] font-semibold text-zinc-300 transition-colors hover:bg-zinc-700 hover:text-white"
+                  title="Batalkan eksekusi (Esc)"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                  Batal
+                </button>
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  ref={inlineInputRef}
+                  id={`inline-input-${title || 'playground'}`}
+                  type="text"
+                  value={inlineInputValue}
+                  onChange={(e) => setInlineInputValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      handleInlineCancel();
+                    }
+                  }}
+                  placeholder="Ketik nilai input lalu tekan Enter..."
+                  className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-sm text-white placeholder:font-sans placeholder:text-zinc-500 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/30 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-500"
+                >
+                  <span>Kirim</span>
+                  <CornerDownLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </form>
+          </div>
+        ) : runResult ? (
           <div className="mt-2.5 space-y-2">
             {runResult.output && (
               <pre className="max-h-60 overflow-auto rounded-xl border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs leading-relaxed text-emerald-300">
@@ -403,12 +489,6 @@ export default function PythonPlayground({
           </div>
         )}
       </div>
-
-      <InputPromptModal
-        request={pendingInput}
-        onSubmit={handleModalSubmit}
-        onCancel={handleModalCancel}
-      />
     </div>
   );
 }

@@ -29,6 +29,7 @@ const STORAGE_ACTIVE_MODULE_KEY = 'codeprep_python_active_module_v1';
 const STORAGE_ACTIVE_VIEW_KEY = 'codeprep_python_active_view_v1';
 const STORAGE_SIDEBAR_KEY = 'codeprep_python_sidebar_collapsed_v1';
 const STORAGE_TABS_KEY = 'codeprep_python_active_tabs_v1';
+const STORAGE_LAB_CODES_KEY = 'codeprep_python_lab_codes_v1';
 const STORAGE_CBT_BEST_KEY = 'codeprep_python_cbt_best_score_v1';
 const STORAGE_THEME_KEY = 'codeprep_python_theme_v1';
 
@@ -72,6 +73,11 @@ export default function App() {
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, ModuleTabId>) : {};
   });
 
+  const [labCodes, setLabCodes] = useState<Record<string, string>>(() => {
+    const parsed = readStorage<unknown>(STORAGE_LAB_CODES_KEY, {});
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  });
+
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(
     () => readStorage<boolean>(STORAGE_SIDEBAR_KEY, false) === true
   );
@@ -112,6 +118,10 @@ export default function App() {
   useEffect(() => {
     writeStorage(STORAGE_TABS_KEY, activeTabByModule);
   }, [activeTabByModule]);
+
+  useEffect(() => {
+    writeStorage(STORAGE_LAB_CODES_KEY, labCodes);
+  }, [labCodes]);
 
   useEffect(() => {
     writeStorage(STORAGE_SIDEBAR_KEY, isSidebarCollapsed);
@@ -198,6 +208,10 @@ export default function App() {
     setCompletedLabIds((prev) =>
       prev.includes(labId) ? prev.filter((id) => id !== labId) : [...prev, labId]
     );
+  };
+
+  const handleLabCodeChange = (labId: string, nextCode: string) => {
+    setLabCodes((prev) => ({ ...prev, [labId]: nextCode }));
   };
 
   const handleSaveBestScore = (score: number) => {
@@ -376,6 +390,8 @@ export default function App() {
               nextModule={nextModule}
               moduleLabs={LAB_EXERCISES.filter((ex) => ex.moduleNumber === activeModule.number)}
               completedLabIds={completedLabIds}
+              labCodes={labCodes}
+              onLabCodeChange={handleLabCodeChange}
               onToggleLabComplete={handleToggleLabComplete}
               onSelectModule={handleSelectModule}
               onToggleComplete={handleToggleModuleComplete}
@@ -388,6 +404,8 @@ export default function App() {
             <PracticeLabView
               exercises={LAB_EXERCISES}
               completedLabIds={completedLabIds}
+              savedCodes={labCodes}
+              onCodeChange={handleLabCodeChange}
               onToggleLabComplete={handleToggleLabComplete}
               initialModuleFilter={labModuleFilter}
             />

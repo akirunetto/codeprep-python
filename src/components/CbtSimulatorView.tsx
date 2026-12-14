@@ -28,6 +28,27 @@ function formatTimer(totalSec: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function renderInlineCodeText(text: string, isDarkHighlight = false) {
+  const parts = text.split(/(`[^`]+`)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+      return (
+        <code
+          key={idx}
+          className={`mx-0.5 rounded px-1.5 py-0.5 font-mono text-[0.88em] ${
+            isDarkHighlight
+              ? 'bg-zinc-800 text-emerald-300'
+              : 'bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-emerald-300'
+          }`}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
 interface CbtSimulatorViewProps {
   questions: ExamQuestion[];
   topics: ExamTopic[];
@@ -361,7 +382,7 @@ export default function CbtSimulatorView({
                   </div>
 
                   <p className="mt-2.5 text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                    {q.prompt}
+                    {renderInlineCodeText(q.prompt)}
                   </p>
                   {q.code && (
                     <div className="mt-2.5">
@@ -374,7 +395,7 @@ export default function CbtSimulatorView({
                   )}
                   {q.promptAfterCode && (
                     <p className="mt-2.5 text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                      {q.promptAfterCode}
+                      {renderInlineCodeText(q.promptAfterCode)}
                     </p>
                   )}
 
@@ -394,7 +415,7 @@ export default function CbtSimulatorView({
                           }`}
                         >
                           <span className="mr-2 font-mono font-bold">{opt.letter}.</span>
-                          <span>{opt.text}</span>
+                          <span>{renderInlineCodeText(opt.text)}</span>
                         </div>
                       );
                     })}
@@ -402,7 +423,7 @@ export default function CbtSimulatorView({
 
                   <div className="mt-3 rounded-xl bg-zinc-100 p-3 text-xs leading-relaxed text-zinc-800 dark:bg-zinc-800/80 dark:text-zinc-200">
                     <strong>Pembahasan: </strong>
-                    {q.explanation}
+                    {renderInlineCodeText(q.explanation)}
                   </div>
                 </article>
               );
@@ -456,7 +477,7 @@ export default function CbtSimulatorView({
               {/* Prompt + Code */}
               <div className="mt-4 space-y-3">
                 <p className="text-sm leading-relaxed font-medium text-zinc-900 sm:text-base dark:text-zinc-100">
-                  {currentQ.prompt}
+                  {renderInlineCodeText(currentQ.prompt)}
                 </p>
 
                 {currentQ.code && (
@@ -470,7 +491,7 @@ export default function CbtSimulatorView({
 
                 {currentQ.promptAfterCode && (
                   <p className="text-sm leading-relaxed font-medium text-zinc-900 sm:text-base dark:text-zinc-100">
-                    {currentQ.promptAfterCode}
+                    {renderInlineCodeText(currentQ.promptAfterCode)}
                   </p>
                 )}
               </div>
@@ -535,7 +556,12 @@ export default function CbtSimulatorView({
                       >
                         {opt.letter}
                       </span>
-                      <span className="leading-relaxed">{opt.text}</span>
+                      <span className="leading-relaxed">
+                        {renderInlineCodeText(
+                          opt.text,
+                          isSelected && !isCheckedPractice
+                        )}
+                      </span>
                     </button>
                   );
                 })}
@@ -632,7 +658,7 @@ export default function CbtSimulatorView({
                       </div>
                       <p className="mt-2 text-xs leading-relaxed sm:text-sm">
                         <strong>Pembahasan: </strong>
-                        {currentQ.explanation}
+                        {renderInlineCodeText(currentQ.explanation)}
                       </p>
                     </div>
                   )}

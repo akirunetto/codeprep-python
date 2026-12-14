@@ -43,6 +43,8 @@ interface ModuleReaderProps {
   nextModule: PythonModule | null;
   moduleLabs: LabExercise[];
   completedLabIds: string[];
+  labCodes: Record<string, string>;
+  onLabCodeChange: (labId: string, nextCode: string) => void;
   onToggleLabComplete: (labId: string) => void;
   onSelectModule: (id: string) => void;
   onToggleComplete: () => void;
@@ -61,6 +63,8 @@ export default function ModuleReader({
   nextModule,
   moduleLabs,
   completedLabIds,
+  labCodes,
+  onLabCodeChange,
   onToggleLabComplete,
   onSelectModule,
   onToggleComplete,
@@ -71,7 +75,6 @@ export default function ModuleReader({
   const [testingMode, setTestingMode] = useState<'wrong' | 'right'>('right');
   const [revealedHints, setRevealedHints] = useState<Record<string, number>>({});
   const [visibleSolutions, setVisibleSolutions] = useState<Record<string, boolean>>({});
-  const [labPlaygroundCodes, setLabPlaygroundCodes] = useState<Record<string, string>>({});
 
   return (
     <div key={module.id}>
@@ -510,7 +513,7 @@ export default function ModuleReader({
             const isDone = completedLabIds.includes(ex.id);
             const hintCount = revealedHints[ex.id] || 0;
             const isSolOpen = !!visibleSolutions[ex.id];
-            const currentCode = labPlaygroundCodes[ex.id] ?? ex.starterCode;
+            const currentCode = labCodes[ex.id] ?? ex.starterCode;
 
             return (
               <article
@@ -586,9 +589,7 @@ export default function ModuleReader({
                     title={`Starter Code: ${ex.title}`}
                     initialCode={ex.starterCode}
                     code={currentCode}
-                    onCodeChange={(next) =>
-                      setLabPlaygroundCodes((prev) => ({ ...prev, [ex.id]: next }))
-                    }
+                    onCodeChange={(next) => onLabCodeChange(ex.id, next)}
                     sampleInputs={ex.sampleInputs}
                     minHeightClass="min-h-[200px]"
                   />
@@ -662,12 +663,7 @@ export default function ModuleReader({
                       </span>
                       <button
                         type="button"
-                        onClick={() =>
-                          setLabPlaygroundCodes((prev) => ({
-                            ...prev,
-                            [ex.id]: ex.solutionCode,
-                          }))
-                        }
+                        onClick={() => onLabCodeChange(ex.id, ex.solutionCode)}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800"
                       >
                         <Play className="h-3 w-3 fill-current" aria-hidden="true" />

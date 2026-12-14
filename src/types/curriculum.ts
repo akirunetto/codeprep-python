@@ -201,3 +201,27 @@ export interface DrillLevel {
   topic: string;
   variants: DrillVariant[];
 }
+
+export interface PackageQuestion {
+  id: string;
+  packageId: 1 | 2 | 3 | 4 | 5;
+  level: number;
+  difficulty: DrillLevel['difficulty'];
+  topicTag: string;
+  examTopic: ExamTopic;
+  title: string;
+  prompt: string;
+  code?: string;
+  codeLanguage?: 'python' | 'text';
+  promptAfterCode?: string;
+  options: DrillMcqOption[];
+  explanation: string;
+  testableCode?: string;
+}
+
+export interface QuestionPackage {
+  id: 1 | 2 | 3 | 4 | 5;
+  name: string;
+  subtitle: string;
+  questions: PackageQuestion[];
+}

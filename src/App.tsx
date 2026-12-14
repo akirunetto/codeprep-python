@@ -9,8 +9,8 @@ import {
 } from 'lucide-react';
 import { PYTHON_MODULES, UAS_TOPIC_MAP } from './data/modulesData';
 import { LAB_EXERCISES } from './data/labData';
-import { EXAM_QUESTIONS, EXAM_TOPICS } from './data/examQuestionsData';
-import { PYTHON_DRILL_LEVELS } from './data/drillLevelsData';
+import { EXAM_TOPICS } from './data/examQuestionsData';
+import { PYTHON_DRILL_LEVELS } from './data/questionPackagesData';
 import Sidebar from './components/Sidebar';
 import DashboardView from './components/DashboardView';
 import ModuleReader from './components/ModuleReader';
@@ -272,7 +272,7 @@ export default function App() {
         solvedDrillCount={solvedDrillLevels.length}
         totalDrillCount={PYTHON_DRILL_LEVELS.length}
         cbtBestScore={cbtBestScore}
-        totalCbtCount={EXAM_QUESTIONS.length}
+        totalCbtCount={15}
         onResetProgress={handleResetProgress}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
@@ -393,7 +393,7 @@ export default function App() {
               completedLabIds={completedLabIds}
               totalLabsCount={LAB_EXERCISES.length}
               cbtBestScore={cbtBestScore}
-              totalCbtCount={EXAM_QUESTIONS.length}
+              totalCbtCount={15}
               onSelectModule={handleSelectModule}
               onSelectLab={() => handleSelectLab('all')}
               onSelectCbt={(topic) => handleSelectCbt(topic ?? 'all')}
@@ -435,7 +435,6 @@ export default function App() {
 
           {activeView === 'cbt' && (
             <CbtSimulatorView
-              questions={EXAM_QUESTIONS}
               topics={EXAM_TOPICS}
               drillLevels={PYTHON_DRILL_LEVELS}
               solvedDrillLevels={solvedDrillLevels}

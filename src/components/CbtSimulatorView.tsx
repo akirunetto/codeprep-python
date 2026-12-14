@@ -16,6 +16,12 @@ import {
   Shuffle,
 } from 'lucide-react';
 import type { DrillLevel, ExamQuestion, ExamTopic } from '../types/curriculum';
+import {
+  QUESTION_PACKAGES,
+  buildRandomizedQuizSet,
+  type QuizPackageChoice,
+} from '../data/questionPackagesData';
+import { readStorage, writeStorage } from '../utils/storage';
 import PythonCodeBlock from './PythonCodeBlock';
 import PythonPlayground from './PythonPlayground';
 import DrillArena from './DrillArena';
@@ -23,6 +29,8 @@ import DrillArena from './DrillArena';
 type CbtMode = 'drill' | 'practice' | 'exam';
 
 const DEFAULT_EXAM_SECONDS = 25 * 60; // 25 menit untuk 15 soal UAS
+const STORAGE_LAST_PRACTICE_IDS = 'codeprep_python_last_practice_ids_v1';
+const STORAGE_LAST_EXAM_IDS = 'codeprep_python_last_exam_ids_v1';
 
 function formatTimer(totalSec: number): string {
   const mins = Math.floor(totalSec / 60);
@@ -52,7 +60,6 @@ function renderInlineCodeText(text: string, isDarkHighlight = false) {
 }
 
 interface CbtSimulatorViewProps {
-  questions: ExamQuestion[];
   topics: ExamTopic[];
   drillLevels: DrillLevel[];
   solvedDrillLevels: number[];
@@ -64,7 +71,6 @@ interface CbtSimulatorViewProps {
 }
 
 export default function CbtSimulatorView({
-  questions,
   topics,
   drillLevels,
   solvedDrillLevels,
@@ -79,6 +85,32 @@ export default function CbtSimulatorView({
   );
   const [topicFilter, setTopicFilter] = useState<ExamTopic | 'all'>(initialTopicFilter);
 
+  // Practice mode randomized package state (always freshly randomized on refresh)
+  const [practicePkgChoice, setPracticePkgChoice] = useState<QuizPackageChoice>('mix');
+  const [practiceSet, setPracticeSet] = useState<{
+    questions: ExamQuestion[];
+    sourceIds: string[];
+    label: string;
+  }>(() => {
+    const prevIds = readStorage<string[]>(STORAGE_LAST_PRACTICE_IDS, []);
+    const built = buildRandomizedQuizSet('mix', prevIds, true);
+    writeStorage(STORAGE_LAST_PRACTICE_IDS, built.sourceIds);
+    return built;
+  });
+
+  // Exam mode randomized package state (always freshly randomized on refresh & re-attempt)
+  const [examPkgChoice, setExamPkgChoice] = useState<QuizPackageChoice>('mix');
+  const [examSet, setExamSet] = useState<{
+    questions: ExamQuestion[];
+    sourceIds: string[];
+    label: string;
+  }>(() => {
+    const prevIds = readStorage<string[]>(STORAGE_LAST_EXAM_IDS, []);
+    const built = buildRandomizedQuizSet('mix', prevIds, true);
+    writeStorage(STORAGE_LAST_EXAM_IDS, built.sourceIds);
+    return built;
+  });
+
   useEffect(() => {
     setTopicFilter(initialTopicFilter);
     setCurrentIndex(0);
@@ -87,13 +119,11 @@ export default function CbtSimulatorView({
     }
   }, [initialTopicFilter]);
 
-  // Shared / Practice state
   const [currentIndex, setCurrentIndex] = useState(0);
   const [practiceAnswers, setPracticeAnswers] = useState<Record<number, string>>({});
   const [practiceChecked, setPracticeChecked] = useState<Record<number, boolean>>({});
   const [sandboxQuestionNum, setSandboxQuestionNum] = useState<number | null>(null);
 
-  // Exam simulation state
   const [examStarted, setExamStarted] = useState(false);
   const [examSubmitted, setExamSubmitted] = useState(false);
   const [examAnswers, setExamAnswers] = useState<Record<number, string>>({});
@@ -102,10 +132,10 @@ export default function CbtSimulatorView({
   const [timerPaused, setTimerPaused] = useState(false);
 
   const activeList = useMemo(() => {
-    if (mode === 'exam') return questions;
-    if (topicFilter === 'all') return questions;
-    return questions.filter((q) => q.topic === topicFilter);
-  }, [mode, topicFilter, questions]);
+    if (mode === 'exam') return examSet.questions;
+    if (topicFilter === 'all') return practiceSet.questions;
+    return practiceSet.questions.filter((q) => q.topic === topicFilter);
+  }, [mode, topicFilter, practiceSet.questions, examSet.questions]);
 
   const safeIdx = Math.min(currentIndex, Math.max(0, activeList.length - 1));
   const currentQ = activeList[safeIdx];
@@ -143,7 +173,22 @@ export default function CbtSimulatorView({
     setSandboxQuestionNum(null);
   };
 
-  const handleStartExam = () => {
+  const handleRandomizePracticeSet = (nextChoice: QuizPackageChoice = practicePkgChoice) => {
+    setPracticePkgChoice(nextChoice);
+    const built = buildRandomizedQuizSet(nextChoice, practiceSet.sourceIds, true);
+    writeStorage(STORAGE_LAST_PRACTICE_IDS, built.sourceIds);
+    setPracticeSet(built);
+    setPracticeAnswers({});
+    setPracticeChecked({});
+    setCurrentIndex(0);
+    setSandboxQuestionNum(null);
+  };
+
+  const handleStartExam = (nextChoice: QuizPackageChoice = examPkgChoice) => {
+    setExamPkgChoice(nextChoice);
+    const built = buildRandomizedQuizSet(nextChoice, examSet.sourceIds, true);
+    writeStorage(STORAGE_LAST_EXAM_IDS, built.sourceIds);
+    setExamSet(built);
     setExamAnswers({});
     setExamFlags({});
     setSecondsLeft(DEFAULT_EXAM_SECONDS);
@@ -157,26 +202,35 @@ export default function CbtSimulatorView({
   const handleSubmitExam = () => {
     setExamSubmitted(true);
     setTimerPaused(true);
-    const score = questions.reduce((acc, q) => {
+    const score = examSet.questions.reduce((acc, q) => {
       return acc + (examAnswers[q.number] === q.correctLetter ? 1 : 0);
     }, 0);
     onSaveBestScore(score);
   };
 
   const examScore = useMemo(() => {
-    return questions.reduce(
+    return examSet.questions.reduce(
       (acc, q) => acc + (examAnswers[q.number] === q.correctLetter ? 1 : 0),
       0
     );
-  }, [questions, examAnswers]);
+  }, [examSet.questions, examAnswers]);
 
   const examTopicBreakdown = useMemo(() => {
     return topics.map((t) => {
-      const qs = questions.filter((q) => q.topic === t);
+      const qs = examSet.questions.filter((q) => q.topic === t);
       const correct = qs.filter((q) => examAnswers[q.number] === q.correctLetter).length;
       return { topic: t, total: qs.length, correct };
     });
-  }, [topics, questions, examAnswers]);
+  }, [topics, examSet.questions, examAnswers]);
+
+  const practiceCheckedCount = activeList.filter((q) => !!practiceChecked[q.number]).length;
+  const practiceCorrectCount = activeList.filter(
+    (q) => practiceChecked[q.number] && practiceAnswers[q.number] === q.correctLetter
+  ).length;
+  const isPracticeSetFinished =
+    mode === 'practice' &&
+    activeList.length > 0 &&
+    practiceCheckedCount === activeList.length;
 
   return (
     <div className="animate-tab-enter space-y-6">
@@ -190,12 +244,12 @@ export default function CbtSimulatorView({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] font-bold text-zinc-700 uppercase dark:bg-zinc-800 dark:text-zinc-300">
-                  Final_Exam_Practice_EN · 15 Soal
+                  5 Paket Bank Soal · 75 Soal Orisinal
                 </span>
                 {bestScore !== null && (
                   <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-300">
                     <Trophy className="h-3 w-3" aria-hidden="true" />
-                    Best Score: {bestScore}/{questions.length}
+                    Best CBT: {bestScore}/15
                   </span>
                 )}
               </div>
@@ -203,7 +257,7 @@ export default function CbtSimulatorView({
                 Drill Exam &amp; UAS CBT Simulator
               </h2>
               <p className="mt-0.5 text-xs text-zinc-600 sm:text-sm dark:text-zinc-400">
-                Latih 15 level soal acak bervariasi (MCQ &amp; Lengkapi Kode) atau uji kesiapan pada 15 soal resmi CT 05-2026 dengan timer.
+                5 paket soal berbeda yang otomatis teracak setiap refresh dan selesai mengerjakan di Drill Exam, Latihan Soal, maupun Simulasi Ujian.
               </p>
             </div>
           </div>
@@ -231,7 +285,7 @@ export default function CbtSimulatorView({
               }`}
             >
               <BookOpen className="h-4 w-4" aria-hidden="true" />
-              Latihan Soal Asli
+              Latihan 5 Paket
             </button>
             <button
               type="button"
@@ -248,51 +302,96 @@ export default function CbtSimulatorView({
           </div>
         </div>
 
-        {/* Topic Filter for Practice Mode */}
+        {/* Package Selector & Topic Filter for Practice Mode */}
         {mode === 'practice' && (
-          <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-zinc-100 pt-4 dark:border-zinc-800">
-            <span className="mr-1 text-xs font-bold text-zinc-500 dark:text-zinc-400">
-              Filter Topik:
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setTopicFilter('all');
-                setCurrentIndex(0);
-              }}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                topicFilter === 'all'
-                  ? 'bg-zinc-950 text-white dark:bg-zinc-100 dark:text-zinc-950'
-                  : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
-              }`}
-            >
-              Semua ({questions.length})
-            </button>
-            {topics.map((t) => {
-              const count = questions.filter((q) => q.topic === t).length;
-              return (
+          <div className="mt-4 space-y-3 border-t border-zinc-100 pt-4 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs font-bold text-zinc-500 dark:text-zinc-400">
+                  Pilih Paket:
+                </span>
                 <button
-                  key={t}
                   type="button"
-                  onClick={() => {
-                    setTopicFilter(t);
-                    setCurrentIndex(0);
-                  }}
+                  onClick={() => handleRandomizePracticeSet('mix')}
                   className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-                    topicFilter === t
-                      ? 'bg-zinc-950 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                    practicePkgChoice === 'mix'
+                      ? 'bg-zinc-950 text-white dark:bg-emerald-600'
                       : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
                   }`}
                 >
-                  {t} ({count})
+                  Mix Acak (5 Paket)
                 </button>
-              );
-            })}
+                {QUESTION_PACKAGES.map((pkg) => (
+                  <button
+                    key={pkg.id}
+                    type="button"
+                    onClick={() => handleRandomizePracticeSet(pkg.id)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      practicePkgChoice === pkg.id
+                        ? 'bg-zinc-950 text-white dark:bg-emerald-600'
+                        : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
+                    }`}
+                    title={pkg.name}
+                  >
+                    Paket {pkg.id}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleRandomizePracticeSet(practicePkgChoice)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-xs font-bold text-zinc-900 transition-colors hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
+              >
+                <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
+                Acak Ulang Set Soal
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-xs font-bold text-zinc-500 dark:text-zinc-400">
+                Filter Topik:
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setTopicFilter('all');
+                  setCurrentIndex(0);
+                }}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  topicFilter === 'all'
+                    ? 'bg-zinc-950 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                    : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
+                }`}
+              >
+                Semua ({practiceSet.questions.length})
+              </button>
+              {topics.map((t) => {
+                const count = practiceSet.questions.filter((q) => q.topic === t).length;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => {
+                      setTopicFilter(t);
+                      setCurrentIndex(0);
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      topicFilter === t
+                        ? 'bg-zinc-950 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                        : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
+                    }`}
+                  >
+                    {t} ({count})
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </section>
 
-      {/* DRILL EXAM MODE (Level 1-15 Varied & Randomized — Persis CodePrep C) */}
+      {/* DRILL EXAM MODE (Level 1-15 Varied & Randomized) */}
       {mode === 'drill' && (
         <DrillArena
           levels={drillLevels}
@@ -302,6 +401,32 @@ export default function CbtSimulatorView({
         />
       )}
 
+      {/* PRACTICE COMPLETION BANNER */}
+      {isPracticeSetFinished && (
+        <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-emerald-300 bg-emerald-50 p-5 sm:flex-row sm:items-center dark:border-emerald-800 dark:bg-emerald-950/40">
+          <div>
+            <div className="flex items-center gap-2 text-base font-extrabold text-emerald-950 dark:text-emerald-100">
+              <Trophy className="h-5 w-5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <span>
+                Latihan Selesai! Skor: {practiceCorrectCount}/{activeList.length} (
+                {Math.round((practiceCorrectCount / activeList.length) * 100)}%)
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-emerald-900 sm:text-sm dark:text-emerald-200">
+              Siap lanjut dengan kombinasi soal dan urutan pilihan A–E yang diacak baru?
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleRandomizePracticeSet('mix')}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-zinc-950 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-zinc-800 dark:bg-emerald-600"
+          >
+            <Shuffle className="h-4 w-4" aria-hidden="true" />
+            Acak Paket Soal Baru
+          </button>
+        </div>
+      )}
+
       {/* EXAM MODE: Start Screen */}
       {mode === 'exam' && !examStarted && (
         <section className="rounded-2xl border border-zinc-200 bg-white p-6 text-center shadow-xs sm:p-10 dark:border-zinc-800 dark:bg-zinc-900">
@@ -309,20 +434,48 @@ export default function CbtSimulatorView({
             <Clock className="h-7 w-7" aria-hidden="true" />
           </div>
           <h3 className="mt-4 text-xl font-extrabold text-zinc-950 dark:text-white">
-            Siap Memulai Simulasi CBT UAS?
+            Simulasi Ujian CBT (5 Paket Acak · 25 Menit)
           </h3>
           <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-            Kamu akan mengerjakan <strong>15 soal pilihan ganda (A–E)</strong> dengan batas waktu{' '}
-            <strong>25 menit</strong>. Kamu dapat berpindah nomor bebas, menandai soal ragu-ragu, lalu melihat skor akhir &amp; pembahasan lengkap setelah dikumpulkan.
+            Setiap kali memulai atau mengulang simulasi, sistem mengacak <strong>15 soal pilihan ganda (A–E)</strong> beserta urutan opsi jawabannya dari 5 paket bank soal berbeda.
           </p>
+
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => setExamPkgChoice('mix')}
+              className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+                examPkgChoice === 'mix'
+                  ? 'bg-zinc-950 text-white dark:bg-emerald-600'
+                  : 'border border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'
+              }`}
+            >
+              Mix Acak (5 Paket)
+            </button>
+            {QUESTION_PACKAGES.map((pkg) => (
+              <button
+                key={pkg.id}
+                type="button"
+                onClick={() => setExamPkgChoice(pkg.id)}
+                className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+                  examPkgChoice === pkg.id
+                    ? 'bg-zinc-950 text-white dark:bg-emerald-600'
+                    : 'border border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'
+                }`}
+              >
+                Paket {pkg.id}
+              </button>
+            ))}
+          </div>
+
           <div className="mt-6 flex justify-center gap-3">
             <button
               type="button"
-              onClick={handleStartExam}
+              onClick={() => handleStartExam(examPkgChoice)}
               className="inline-flex items-center gap-2 rounded-xl bg-zinc-950 px-6 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-zinc-800 dark:bg-amber-500 dark:text-zinc-950 dark:hover:bg-amber-400"
             >
               <Play className="h-4 w-4 fill-current" aria-hidden="true" />
-              Mulai Simulasi Ujian (25:00)
+              Mulai Simulasi Acak (25:00)
             </button>
           </div>
         </section>
@@ -335,29 +488,39 @@ export default function CbtSimulatorView({
             <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <span className="rounded-md bg-emerald-100 px-2.5 py-1 font-mono text-xs font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                  HASIL SIMULASI UAS
+                  HASIL SIMULASI UAS · {examSet.label}
                 </span>
                 <h3 className="mt-2 text-2xl font-extrabold text-zinc-950 dark:text-white">
-                  Skor Akhir: {examScore} / {questions.length} (
-                  {Math.round((examScore / questions.length) * 100)}%)
+                  Skor Akhir: {examScore} / {examSet.questions.length} (
+                  {Math.round((examScore / examSet.questions.length) * 100)}%)
                 </h3>
                 <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
                   {examScore >= 13
                     ? 'Luar biasa! Penguasaan materi Python 9–14 sangat solid untuk UAS.'
                     : examScore >= 10
                       ? 'Cukup baik! Tinjau kembali pembahasan nomor yang keliru di bawah.'
-                      : 'Masih perlu latihan ekstra. Pelajari kembali pembahasan tiap nomor dan modul terkait.'}
+                      : 'Masih perlu latihan ekstra. Pelajari kembali pembahasan tiap nomor dan coba paket acak baru.'}
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={handleStartExam}
-                className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-zinc-950 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-zinc-800 dark:bg-emerald-600"
-              >
-                <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                Ulangi Simulasi
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleStartExam('mix')}
+                  className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-zinc-950 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-zinc-800 dark:bg-emerald-600"
+                >
+                  <Shuffle className="h-4 w-4" aria-hidden="true" />
+                  Simulasi Baru (Acak Paket)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStartExam(examPkgChoice)}
+                  className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-xs font-bold text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  Acak Ulang Paket Ini
+                </button>
+              </div>
             </div>
 
             {/* Topic Breakdown */}
@@ -381,9 +544,9 @@ export default function CbtSimulatorView({
           {/* Per-question Review */}
           <section className="space-y-4">
             <h4 className="text-lg font-bold text-zinc-950 dark:text-white">
-              Review Jawaban &amp; Pembahasan Lengkap (1–15)
+              Review Jawaban &amp; Pembahasan Lengkap (1–{examSet.questions.length})
             </h4>
-            {questions.map((q) => {
+            {examSet.questions.map((q) => {
               const userAns = examAnswers[q.number];
               const isCorrect = userAns === q.correctLetter;
               return (
@@ -483,6 +646,9 @@ export default function CbtSimulatorView({
                   </span>
                   <span className="rounded-lg bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
                     {currentQ.topicTag}
+                  </span>
+                  <span className="rounded-lg border border-zinc-200 px-2 py-0.5 font-mono text-[11px] font-medium text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
+                    {mode === 'practice' ? practiceSet.label : examSet.label}
                   </span>
                 </div>
 
@@ -702,7 +868,7 @@ export default function CbtSimulatorView({
 
                   {sandboxQuestionNum === currentQ.number && currentQ.testableCode && (
                     <PythonPlayground
-                      key={`cbt-sandbox-${currentQ.number}`}
+                      key={`cbt-sandbox-${currentQ.number}-${practiceSet.sourceIds[safeIdx] || ''}`}
                       title={`Verifikasi Soal ${currentQ.number} dengan Pyodide`}
                       initialCode={currentQ.testableCode}
                       minHeightClass="min-h-[150px]"
@@ -772,7 +938,7 @@ export default function CbtSimulatorView({
                     {formatTimer(secondsLeft)}
                   </div>
                   <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                    Terjawab: {Object.keys(examAnswers).length} / {questions.length} soal
+                    Terjawab: {Object.keys(examAnswers).length} / {examSet.questions.length} soal
                   </p>
                 </div>
               )}

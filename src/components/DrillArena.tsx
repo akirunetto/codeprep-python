@@ -24,15 +24,11 @@ import {
 import PythonCodeBlock from './PythonCodeBlock';
 import PythonPlayground from './PythonPlayground';
 
-const DRILL_STORAGE_KEY = 'codeprep_python_drill_exam_v1';
+const DRILL_META_STORAGE_KEY = 'codeprep_python_drill_meta_v2';
 
-interface SavedDrillState {
+interface SavedDrillMeta {
   attemptNumber: number;
-  currentLevelNum: number;
-  variantRefs: Record<number, QuestionRef>;
-  fillInputs: Record<number, Record<string, string>>;
-  mcqSelections: Record<number, string | null>;
-  checkedMap: Record<number, boolean>;
+  lastVariantRefs: Record<number, QuestionRef>;
 }
 
 function prepareVariant(
@@ -48,56 +44,35 @@ function prepareVariant(
   return withMcqOptions(picked);
 }
 
-function buildInitialExamMap(
+function buildFreshExamMap(
   levels: DrillLevel[],
-  prevMap: Record<number, HydratedDrillVariant> | null = null
+  prevRefs: Record<number, QuestionRef | HydratedDrillVariant> | null = null
 ): Record<number, HydratedDrillVariant> {
   const map: Record<number, HydratedDrillVariant> = {};
   levels.forEach((lvl) => {
-    const prevId = prevMap?.[lvl.level]?.id || null;
+    const prevId = prevRefs?.[lvl.level]?.id || null;
     map[lvl.level] = prepareVariant(lvl, prevId);
   });
   return map;
 }
 
-function loadInitialDrillState(levels: DrillLevel[]) {
-  const saved = readStorage<Partial<SavedDrillState> | null>(DRILL_STORAGE_KEY, null);
-  if (saved && saved.variantRefs && typeof saved.variantRefs === 'object') {
-    const hydratedMap: Record<number, HydratedDrillVariant> = {};
-    levels.forEach((lvl) => {
-      const ref = saved.variantRefs?.[lvl.level];
-      const match = ref ? lvl.variants.find((v) => v.id === ref.id) : null;
-      hydratedMap[lvl.level] = match
-        ? withMcqOptions(match, ref?.optionOrder || null)
-        : prepareVariant(lvl);
-    });
+function loadFreshSessionOnMount(levels: DrillLevel[]) {
+  const saved = readStorage<Partial<SavedDrillMeta> | null>(DRILL_META_STORAGE_KEY, null);
+  const prevRefs =
+    saved?.lastVariantRefs && typeof saved.lastVariantRefs === 'object'
+      ? saved.lastVariantRefs
+      : null;
 
-    const validLevel = levels.some((l) => l.level === saved.currentLevelNum)
-      ? (saved.currentLevelNum as number)
+  // Always randomize questions & A-E options on every refresh
+  const freshVariants = buildFreshExamMap(levels, prevRefs);
+  const nextAttempt =
+    typeof saved?.attemptNumber === 'number' && prevRefs
+      ? saved.attemptNumber + 1
       : 1;
 
-    return {
-      attemptNumber: typeof saved.attemptNumber === 'number' ? saved.attemptNumber : 1,
-      currentLevelNum: validLevel,
-      activeVariants: hydratedMap,
-      fillInputs:
-        saved.fillInputs && typeof saved.fillInputs === 'object' ? saved.fillInputs : {},
-      mcqSelections:
-        saved.mcqSelections && typeof saved.mcqSelections === 'object'
-          ? saved.mcqSelections
-          : {},
-      checkedMap:
-        saved.checkedMap && typeof saved.checkedMap === 'object' ? saved.checkedMap : {},
-    };
-  }
-
   return {
-    attemptNumber: 1,
-    currentLevelNum: 1,
-    activeVariants: buildInitialExamMap(levels),
-    fillInputs: {} as Record<number, Record<string, string>>,
-    mcqSelections: {} as Record<number, string | null>,
-    checkedMap: {} as Record<number, boolean>,
+    attemptNumber: nextAttempt,
+    activeVariants: freshVariants,
   };
 }
 
@@ -135,38 +110,40 @@ export default function DrillArena({
   onMarkLevelSolved,
   onResetLevels,
 }: DrillArenaProps) {
-  const initialState = useMemo(
-    () => loadInitialDrillState(levels),
+  const initialSession = useMemo(
+    () => loadFreshSessionOnMount(levels),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
 
-  const [attemptNumber, setAttemptNumber] = useState(initialState.attemptNumber);
-  const [currentLevelNum, setCurrentLevelNum] = useState(initialState.currentLevelNum);
-  const [activeVariants, setActiveVariants] = useState(initialState.activeVariants);
-  const [fillInputs, setFillInputs] = useState(initialState.fillInputs);
-  const [mcqSelections, setMcqSelections] = useState(initialState.mcqSelections);
-  const [checkedMap, setCheckedMap] = useState(initialState.checkedMap);
+  const [attemptNumber, setAttemptNumber] = useState(initialSession.attemptNumber);
+  const [currentLevelNum, setCurrentLevelNum] = useState(1);
+  const [activeVariants, setActiveVariants] = useState(initialSession.activeVariants);
+  const [fillInputs, setFillInputs] = useState<Record<number, Record<string, string>>>({});
+  const [mcqSelections, setMcqSelections] = useState<Record<number, string | null>>({});
+  const [checkedMap, setCheckedMap] = useState<Record<number, boolean>>({});
   const [showHint, setShowHint] = useState(false);
   const [showPyodideTest, setShowPyodideTest] = useState(false);
 
+  // Reset solved count when starting a fresh randomized session on page refresh
   useEffect(() => {
-    const variantRefs: Record<number, QuestionRef> = {};
+    onResetLevels();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const lastVariantRefs: Record<number, QuestionRef> = {};
     Object.entries(activeVariants).forEach(([lvlKey, variant]) => {
       if (variant) {
-        variantRefs[Number(lvlKey)] = serializeQuestionRef(variant);
+        lastVariantRefs[Number(lvlKey)] = serializeQuestionRef(variant);
       }
     });
 
-    writeStorage<SavedDrillState>(DRILL_STORAGE_KEY, {
+    writeStorage<SavedDrillMeta>(DRILL_META_STORAGE_KEY, {
       attemptNumber,
-      currentLevelNum,
-      variantRefs,
-      fillInputs,
-      mcqSelections,
-      checkedMap,
+      lastVariantRefs,
     });
-  }, [attemptNumber, currentLevelNum, activeVariants, fillInputs, mcqSelections, checkedMap]);
+  }, [attemptNumber, activeVariants]);
 
   const activeLevelMeta =
     levels.find((l) => l.level === currentLevelNum) || levels[0];
@@ -240,7 +217,7 @@ export default function DrillArena({
   };
 
   const handleReattemptFullExam = () => {
-    setActiveVariants((prev) => buildInitialExamMap(levels, prev));
+    setActiveVariants((prev) => buildFreshExamMap(levels, prev));
     setAttemptNumber((n) => n + 1);
     setFillInputs({});
     setMcqSelections({});
@@ -286,7 +263,7 @@ export default function DrillArena({
 
   return (
     <div className="space-y-6">
-      {/* Drill / Mock Exam Header & Level 1-15 Map — Persis CodePrep C */}
+      {/* Drill / Mock Exam Header & Level 1-15 Map */}
       <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-xs sm:p-6 dark:border-zinc-800 dark:bg-zinc-900">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
@@ -296,17 +273,17 @@ export default function DrillArena({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-block rounded-md bg-zinc-100 px-2 py-0.5 font-mono text-[11px] font-bold tracking-wide text-zinc-700 uppercase dark:bg-zinc-800 dark:text-zinc-300">
-                  Mock Exam · Level 1 s/d Level {levels.length}
+                  5 Paket Bank Soal · Level 1 s/d {levels.length}
                 </span>
                 <span className="inline-block rounded-md bg-zinc-950 px-2 py-0.5 font-mono text-[11px] font-bold text-white dark:bg-emerald-600">
-                  Attempt #{attemptNumber}
+                  Sesi Acak #{attemptNumber}
                 </span>
               </div>
               <h2 className="mt-1 text-xl font-extrabold tracking-tight text-zinc-950 sm:text-2xl dark:text-white">
                 Drill Exam Python (Level 1–{levels.length})
               </h2>
               <p className="mt-0.5 text-xs text-zinc-600 sm:text-sm dark:text-zinc-400">
-                Disusun dari 15 kisi-kisi resmi UAS CT 05-2026. Soal &amp; urutan pilihan ganda diacak otomatis di setiap re-attempt hingga Level 15 Boss UAS.
+                Soal dari 5 paket berbeda + soal isi kode otomatis diacak setiap refresh &amp; setiap mulai ulang hingga Level 15 Boss UAS.
               </p>
             </div>
           </div>
@@ -329,7 +306,7 @@ export default function DrillArena({
               className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-1.5 text-xs font-bold text-zinc-900 transition-colors hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
             >
               <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
-              Re-attempt Mock Exam Baru
+              Acak 15 Soal Baru
             </button>
           </div>
         </div>
@@ -381,10 +358,10 @@ export default function DrillArena({
           <div>
             <div className="flex items-center gap-2 text-base font-extrabold text-emerald-950 dark:text-emerald-100">
               <Trophy className="h-5 w-5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-              <span>Selamat! Semua {levels.length} Level Mock Exam Tertaklukkan!</span>
+              <span>Selamat! Semua {levels.length} Level Sesi #{attemptNumber} Tertaklukkan!</span>
             </div>
             <p className="mt-1 text-xs text-emerald-900 sm:text-sm dark:text-emerald-200">
-              Siap uji ulang dengan paket soal baru dan urutan pilihan ganda yang diacak ulang?
+              Klik tombol di samping untuk langsung mengacak paket soal &amp; urutan pilihan baru!
             </p>
           </div>
           <button
@@ -393,7 +370,7 @@ export default function DrillArena({
             className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-zinc-950 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-zinc-800 dark:bg-emerald-600"
           >
             <Shuffle className="h-4 w-4" aria-hidden="true" />
-            Mulai Re-attempt #{attemptNumber + 1}
+            Acak Sesi Baru (#{attemptNumber + 1})
           </button>
         </div>
       )}
@@ -453,7 +430,7 @@ export default function DrillArena({
             {activeChallenge.title}
           </h3>
           <p
-            className={`mt-1 text-sm leading-relaxed ${
+            className={`mt-1 text-sm leading-relaxed whitespace-pre-line ${
               isBossLevel ? 'text-zinc-300' : 'text-zinc-600 dark:text-zinc-400'
             }`}
           >
@@ -626,7 +603,7 @@ export default function DrillArena({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-900 bg-zinc-100 px-3.5 py-2.5 text-xs font-bold text-zinc-950 transition-colors hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
               >
                 <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
-                Soal Baru di Level {activeLevelMeta.level}
+                Acak Soal Level {activeLevelMeta.level}
               </button>
               {activeChallenge.testableCode && (
                 <button
@@ -675,26 +652,36 @@ export default function DrillArena({
                       : 'border-rose-200 bg-rose-50 text-rose-950 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100'
                   }`}
                 >
-                  <div className="flex items-center gap-2 font-bold">
-                    {isCurrentAnswerCorrect ? (
-                      <>
-                        <CheckCircle2
-                          className="h-5 w-5 text-emerald-600 dark:text-emerald-400"
-                          aria-hidden="true"
-                        />
-                        <span>
-                          Jawaban Benar! Level {activeLevelMeta.level} Tertaklukkan.
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <XCircle
-                          className="h-5 w-5 text-rose-600 dark:text-rose-400"
-                          aria-hidden="true"
-                        />
-                        <span>Kurang Tepat — Coba periksa kembali logikanya!</span>
-                      </>
-                    )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                    <div className="flex items-center gap-2">
+                      {isCurrentAnswerCorrect ? (
+                        <>
+                          <CheckCircle2
+                            className="h-5 w-5 text-emerald-600 dark:text-emerald-400"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            Jawaban Benar! Level {activeLevelMeta.level} Tertaklukkan.
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <XCircle
+                            className="h-5 w-5 text-rose-600 dark:text-rose-400"
+                            aria-hidden="true"
+                          />
+                          <span>Kurang Tepat — Coba periksa kembali logikanya!</span>
+                        </>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleReattemptSingleLevel}
+                      className="inline-flex items-center gap-1 rounded-lg border border-current/25 bg-white/80 px-2.5 py-1 text-xs font-bold text-zinc-900 hover:bg-white dark:bg-zinc-900 dark:text-zinc-100"
+                    >
+                      <Shuffle className="h-3 w-3" aria-hidden="true" />
+                      Coba Varian Lain
+                    </button>
                   </div>
                   <p className="mt-1.5 text-xs sm:text-sm">
                     {renderInlineCodeText(activeChallenge.explanation)}

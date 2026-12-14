@@ -10,6 +10,7 @@ import {
 import { PYTHON_MODULES, UAS_TOPIC_MAP } from './data/modulesData';
 import { LAB_EXERCISES } from './data/labData';
 import { EXAM_QUESTIONS, EXAM_TOPICS } from './data/examQuestionsData';
+import { PYTHON_DRILL_LEVELS } from './data/drillLevelsData';
 import Sidebar from './components/Sidebar';
 import DashboardView from './components/DashboardView';
 import ModuleReader from './components/ModuleReader';
@@ -30,6 +31,7 @@ const STORAGE_ACTIVE_VIEW_KEY = 'codeprep_python_active_view_v1';
 const STORAGE_SIDEBAR_KEY = 'codeprep_python_sidebar_collapsed_v1';
 const STORAGE_TABS_KEY = 'codeprep_python_active_tabs_v1';
 const STORAGE_LAB_CODES_KEY = 'codeprep_python_lab_codes_v1';
+const STORAGE_DRILL_LEVELS_KEY = 'codeprep_python_solved_drill_levels_v1';
 const STORAGE_CBT_BEST_KEY = 'codeprep_python_cbt_best_score_v1';
 const STORAGE_THEME_KEY = 'codeprep_python_theme_v1';
 
@@ -61,6 +63,11 @@ export default function App() {
   const [completedLabIds, setCompletedLabIds] = useState<string[]>(() => {
     const parsed = readStorage<unknown>(STORAGE_COMPLETED_LABS_KEY, []);
     return Array.isArray(parsed) ? (parsed as string[]) : [];
+  });
+
+  const [solvedDrillLevels, setSolvedDrillLevels] = useState<number[]>(() => {
+    const parsed = readStorage<unknown>(STORAGE_DRILL_LEVELS_KEY, []);
+    return Array.isArray(parsed) ? (parsed as number[]) : [];
   });
 
   const [cbtBestScore, setCbtBestScore] = useState<number | null>(() => {
@@ -122,6 +129,10 @@ export default function App() {
   useEffect(() => {
     writeStorage(STORAGE_LAB_CODES_KEY, labCodes);
   }, [labCodes]);
+
+  useEffect(() => {
+    writeStorage(STORAGE_DRILL_LEVELS_KEY, solvedDrillLevels);
+  }, [solvedDrillLevels]);
 
   useEffect(() => {
     writeStorage(STORAGE_SIDEBAR_KEY, isSidebarCollapsed);
@@ -214,6 +225,14 @@ export default function App() {
     setLabCodes((prev) => ({ ...prev, [labId]: nextCode }));
   };
 
+  const handleMarkDrillLevelSolved = (lvl: number) => {
+    setSolvedDrillLevels((prev) => (prev.includes(lvl) ? prev : [...prev, lvl]));
+  };
+
+  const handleResetDrillLevels = () => {
+    setSolvedDrillLevels([]);
+  };
+
   const handleSaveBestScore = (score: number) => {
     setCbtBestScore((prev) => (prev === null ? score : Math.max(prev, score)));
   };
@@ -221,6 +240,7 @@ export default function App() {
   const handleResetProgress = () => {
     setCompletedModuleIds([]);
     setCompletedLabIds([]);
+    setSolvedDrillLevels([]);
     setCbtBestScore(null);
     try {
       localStorage.removeItem(STORAGE_CBT_BEST_KEY);
@@ -249,6 +269,8 @@ export default function App() {
         completedIds={completedModuleIds}
         completedLabsCount={completedLabIds.length}
         totalLabsCount={LAB_EXERCISES.length}
+        solvedDrillCount={solvedDrillLevels.length}
+        totalDrillCount={PYTHON_DRILL_LEVELS.length}
         cbtBestScore={cbtBestScore}
         totalCbtCount={EXAM_QUESTIONS.length}
         onResetProgress={handleResetProgress}
@@ -280,7 +302,7 @@ export default function App() {
               />
               {activeView === 'cbt' ? (
                 <span className="truncate font-bold text-zinc-950 dark:text-white">
-                  UAS CBT Simulator (15 Soal)
+                  Drill Exam &amp; UAS CBT
                 </span>
               ) : activeView === 'lab' ? (
                 <span className="truncate font-bold text-zinc-950 dark:text-white">
@@ -415,6 +437,10 @@ export default function App() {
             <CbtSimulatorView
               questions={EXAM_QUESTIONS}
               topics={EXAM_TOPICS}
+              drillLevels={PYTHON_DRILL_LEVELS}
+              solvedDrillLevels={solvedDrillLevels}
+              onMarkDrillLevelSolved={handleMarkDrillLevelSolved}
+              onResetDrillLevels={handleResetDrillLevels}
               bestScore={cbtBestScore}
               onSaveBestScore={handleSaveBestScore}
               initialTopicFilter={cbtTopicFilter}

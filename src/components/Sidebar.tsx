@@ -40,6 +40,8 @@ interface SidebarProps {
   completedIds: string[];
   completedLabsCount: number;
   totalLabsCount: number;
+  solvedDrillCount: number;
+  totalDrillCount: number;
   cbtBestScore: number | null;
   totalCbtCount: number;
   onResetProgress: () => void;
@@ -60,6 +62,8 @@ export default function Sidebar({
   completedIds,
   completedLabsCount,
   totalLabsCount,
+  solvedDrillCount,
+  totalDrillCount,
   cbtBestScore,
   totalCbtCount,
   onResetProgress,
@@ -324,7 +328,7 @@ export default function Sidebar({
               }}
               title={
                 isCollapsed
-                  ? `UAS CBT Simulator (${totalCbtCount} Soal)`
+                  ? `Drill Exam & CBT (${solvedDrillCount}/${totalDrillCount})`
                   : undefined
               }
               aria-current={activeView === 'cbt' ? 'page' : undefined}
@@ -348,13 +352,13 @@ export default function Sidebar({
                 <Trophy className="h-4.5 w-4.5" aria-hidden="true" />
                 {isCollapsed && (
                   <span className="absolute -top-1 -right-1 hidden h-4 w-4 items-center justify-center rounded-full bg-zinc-950 font-mono text-[9px] font-bold text-white ring-2 ring-white lg:flex dark:bg-amber-500 dark:text-zinc-950 dark:ring-zinc-900">
-                    {totalCbtCount}
+                    {totalDrillCount}
                   </span>
                 )}
               </div>
 
               <div className={`min-w-0 flex-1 ${isCollapsed ? 'lg:hidden' : ''}`}>
-                <div className="truncate text-sm">UAS CBT Simulator</div>
+                <div className="truncate text-sm">Drill Exam &amp; CBT</div>
                 <div
                   className={`truncate font-mono text-[11px] font-normal ${
                     activeView === 'cbt'
@@ -362,9 +366,8 @@ export default function Sidebar({
                       : 'text-zinc-500 dark:text-zinc-400'
                   }`}
                 >
-                  {cbtBestScore !== null
-                    ? `Best: ${cbtBestScore}/${totalCbtCount} soal`
-                    : `${totalCbtCount} soal resmi UAS`}
+                  {solvedDrillCount}/{totalDrillCount} level
+                  {cbtBestScore !== null ? ` · CBT ${cbtBestScore}/${totalCbtCount}` : ''}
                 </div>
               </div>
             </button>

@@ -13,12 +13,14 @@ import {
   BookOpen,
   Pause,
   TerminalSquare,
+  Shuffle,
 } from 'lucide-react';
-import type { ExamQuestion, ExamTopic } from '../types/curriculum';
+import type { DrillLevel, ExamQuestion, ExamTopic } from '../types/curriculum';
 import PythonCodeBlock from './PythonCodeBlock';
 import PythonPlayground from './PythonPlayground';
+import DrillArena from './DrillArena';
 
-type CbtMode = 'practice' | 'exam';
+type CbtMode = 'drill' | 'practice' | 'exam';
 
 const DEFAULT_EXAM_SECONDS = 25 * 60; // 25 menit untuk 15 soal UAS
 
@@ -52,6 +54,10 @@ function renderInlineCodeText(text: string, isDarkHighlight = false) {
 interface CbtSimulatorViewProps {
   questions: ExamQuestion[];
   topics: ExamTopic[];
+  drillLevels: DrillLevel[];
+  solvedDrillLevels: number[];
+  onMarkDrillLevelSolved: (level: number) => void;
+  onResetDrillLevels: () => void;
   bestScore: number | null;
   onSaveBestScore: (score: number) => void;
   initialTopicFilter?: ExamTopic | 'all';
@@ -60,16 +66,25 @@ interface CbtSimulatorViewProps {
 export default function CbtSimulatorView({
   questions,
   topics,
+  drillLevels,
+  solvedDrillLevels,
+  onMarkDrillLevelSolved,
+  onResetDrillLevels,
   bestScore,
   onSaveBestScore,
   initialTopicFilter = 'all',
 }: CbtSimulatorViewProps) {
-  const [mode, setMode] = useState<CbtMode>('practice');
+  const [mode, setMode] = useState<CbtMode>(
+    initialTopicFilter !== 'all' ? 'practice' : 'drill'
+  );
   const [topicFilter, setTopicFilter] = useState<ExamTopic | 'all'>(initialTopicFilter);
 
   useEffect(() => {
     setTopicFilter(initialTopicFilter);
     setCurrentIndex(0);
+    if (initialTopicFilter !== 'all') {
+      setMode('practice');
+    }
   }, [initialTopicFilter]);
 
   // Shared / Practice state
@@ -185,15 +200,27 @@ export default function CbtSimulatorView({
                 )}
               </div>
               <h2 className="mt-1 text-xl font-extrabold tracking-tight text-zinc-950 sm:text-2xl dark:text-white">
-                UAS CBT Simulator (Computational Thinking)
+                Drill Exam &amp; UAS CBT Simulator
               </h2>
               <p className="mt-0.5 text-xs text-zinc-600 sm:text-sm dark:text-zinc-400">
-                Naskah soal &amp; opsi sesuai ujian resmi (EN) dengan pembahasan langkah demi langkah dalam Bahasa Indonesia.
+                Latih 15 level soal acak bervariasi (MCQ &amp; Lengkapi Kode) atau uji kesiapan pada 15 soal resmi CT 05-2026 dengan timer.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => handleSwitchMode('drill')}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
+                mode === 'drill'
+                  ? 'bg-zinc-950 text-white shadow-xs dark:bg-emerald-600'
+                  : 'border border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'
+              }`}
+            >
+              <Shuffle className="h-4 w-4" aria-hidden="true" />
+              Drill Exam Acak (15 Level)
+            </button>
             <button
               type="button"
               onClick={() => handleSwitchMode('practice')}
@@ -204,7 +231,7 @@ export default function CbtSimulatorView({
               }`}
             >
               <BookOpen className="h-4 w-4" aria-hidden="true" />
-              Mode Latihan (Pembahasan)
+              Latihan Soal Asli
             </button>
             <button
               type="button"
@@ -216,7 +243,7 @@ export default function CbtSimulatorView({
               }`}
             >
               <Clock className="h-4 w-4" aria-hidden="true" />
-              Mode Simulasi Ujian (Timer)
+              Simulasi Ujian (Timer)
             </button>
           </div>
         </div>
@@ -264,6 +291,16 @@ export default function CbtSimulatorView({
           </div>
         )}
       </section>
+
+      {/* DRILL EXAM MODE (Level 1-15 Varied & Randomized — Persis CodePrep C) */}
+      {mode === 'drill' && (
+        <DrillArena
+          levels={drillLevels}
+          solvedLevels={solvedDrillLevels}
+          onMarkLevelSolved={onMarkDrillLevelSolved}
+          onResetLevels={onResetDrillLevels}
+        />
+      )}
 
       {/* EXAM MODE: Start Screen */}
       {mode === 'exam' && !examStarted && (

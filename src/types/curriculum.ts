@@ -153,3 +153,51 @@ export interface UasTopicMapItem {
   moduleId?: string;
   cbtTopic?: ExamTopic;
 }
+
+export interface DrillMcqOption {
+  text: string;
+  isCorrect: boolean;
+}
+
+export interface DrillMcqVariant {
+  id: string;
+  type: 'mcq';
+  title: string;
+  question: string;
+  code?: string;
+  codeLanguage?: 'python' | 'text';
+  questionAfterCode?: string;
+  options: DrillMcqOption[];
+  explanation: string;
+  testableCode?: string;
+}
+
+export type DrillFillSegment =
+  | { type: 'code'; text: string }
+  | {
+      type: 'blank';
+      id: string;
+      answers: string[];
+      placeholder: string;
+      widthCh?: number;
+      hint: string;
+      explanation: string;
+    };
+
+export interface DrillFillVariant {
+  id: string;
+  type: 'fill';
+  title: string;
+  instruction: string;
+  segments: DrillFillSegment[];
+  testableCode?: string;
+}
+
+export type DrillVariant = DrillMcqVariant | DrillFillVariant;
+
+export interface DrillLevel {
+  level: number;
+  difficulty: 'Pemula' | 'Dasar' | 'Menengah' | 'Sulit' | 'Sangat Sulit' | 'BOSS UAS';
+  topic: string;
+  variants: DrillVariant[];
+}
